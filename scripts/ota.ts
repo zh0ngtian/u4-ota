@@ -21,7 +21,7 @@ const usage = `U4 OTA
   npm run ota -- build --ipa-tag TAG --channel beta|stable [--source CLEAN_CHECKOUT] [--baseline-smoke]
   npm run ota -- publish --ipa-tag TAG --channel beta|stable [--source CLEAN_CHECKOUT] [--baseline-smoke]
   npm run ota -- rollback --ipa-tag TAG --channel beta|stable --to OTA_TAG|embedded
-  npm run ota -- verify-live --ipa-tag TAG --channel beta|stable
+  npm run ota -- verify-live --ipa-tag TAG --channel beta|stable [--worker-url URL]
 `;
 
 const [action, ...args] = process.argv.slice(2);
@@ -35,6 +35,7 @@ const { values } = parseArgs({
     "channel": { type: "string" },
     "destination": { type: "string" },
     "to": { type: "string" },
+    "worker-url": { type: "string" },
     "stable-base": { type: "string" },
     "baseline-smoke": { type: "boolean" },
     "help": { type: "boolean" },
@@ -217,7 +218,8 @@ async function rollback(
 
 async function verifyLive(snapshot: ReturnType<typeof indexSnapshot>, baseline: Baseline, channel: Channel) {
   const head = snapshot.index.active[keyFor(baseline, channel)];
-  const request = (overrides: Record<string, string> = {}) => fetch(WORKER_URL, {
+  const worker = values["worker-url"] ?? WORKER_URL;
+  const request = (overrides: Record<string, string> = {}) => fetch(worker, {
     signal: AbortSignal.timeout(20000),
     headers: {
       Accept: "application/expo+json, multipart/mixed;q=0",
@@ -260,7 +262,7 @@ async function verifyLive(snapshot: ReturnType<typeof indexSnapshot>, baseline: 
     })));
     console.log(`Verified ${manifest.assets.length + 1} live assets`);
   }
-  console.log(`Live Worker verified for ${baseline.ipaTag} / ${channel}`);
+  console.log(`Verified ${baseline.ipaTag} / ${channel} at ${worker}`);
 }
 
 async function main() {

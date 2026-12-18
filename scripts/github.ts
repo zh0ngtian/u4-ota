@@ -35,7 +35,7 @@ async function github<T>(
     method,
     body,
     redirect: "error",
-    signal: AbortSignal.timeout(120000),
+    signal: AbortSignal.timeout(uploadType ? 600000 : 60000),
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
@@ -83,13 +83,13 @@ export async function readPublic(url: string, maximum: number): Promise<Buffer> 
 }
 
 export async function savePublic(url: string, path: string): Promise<void> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+  const response = await fetch(url, { signal: AbortSignal.timeout(600000) });
   if (!response.ok || !response.body) throw new Error(`Public GET failed with HTTP ${response.status}: ${url}`);
   await pipeline(Readable.fromWeb(response.body), createWriteStream(path, { flags: "wx" }));
 }
 
 export async function verifyPublic(url: string, expected: string, expectedBytes?: number): Promise<void> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+  const response = await fetch(url, { signal: AbortSignal.timeout(600000) });
   if (!response.ok || !response.body) throw new Error(`Public GET failed with HTTP ${response.status}: ${url}`);
   const hash = createHash("sha256");
   let bytes = 0;
