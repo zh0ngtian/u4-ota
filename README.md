@@ -40,7 +40,7 @@ git add patches/u4.patch
 git commit -m "feat: describe the U4 update"
 ```
 
-`sync` 检出目标 IPA 的精确提交并安装锁定依赖。默认源码目录为 `.work/sources/<IPA 标签>`，可用 `--destination` 新建到其他位置，再用 `--source` 指向该目录。已有干净的同基线目录可重复同步。`apply-patch` 应用当前 OTA 分支已提交的补丁，也可用 `--from` 读取指定 Git 标签或引用下的补丁。`export-patch` 把编辑目录中已修改和新增的允许文件导出为 `patches/u4.patch`，保留源码目录原有的暂存状态。`check` 在干净源码上读取刚导出的补丁，应用前后都重新计算 iOS 指纹。构建和发布读取已提交的补丁。
+`sync` 检出目标 IPA 的精确提交并安装锁定依赖。默认源码目录为 `.work/sources/<IPA 标签>`，可用 `--destination` 新建到其他位置，再用 `--source` 指向该目录。源码下载或依赖安装中断后可重跑同一条命令，检出完成的干净基线会被复用。`apply-patch` 应用当前 OTA 分支已提交的补丁，也可用 `--from` 读取指定 Git 标签或引用下的补丁。`export-patch` 把编辑目录中已修改和新增的允许文件导出为 `patches/u4.patch`，保留源码目录原有的暂存状态。`check` 在干净源码上读取刚导出的补丁，应用前后都重新计算 iOS 指纹。构建和发布读取已提交的补丁。
 
 ## 构建与发布
 

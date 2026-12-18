@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   IPA_REPO, ipaTag, runtime, sha256, uuid, validTime,
@@ -224,24 +224,31 @@ export function verifyFingerprint(
 export function prepareSource(baseline: Baseline, destination: string): string {
   const source = resolve(destination);
   assertNode(root, baseline, buildEnv(baseline));
+  if (existsSync(source)) throw new Error(`Checkout destination already exists: ${source}`);
   mkdirSync(dirname(source), { recursive: true });
-  mkdirSync(source);
-  git(source, ["init", "-q"]);
-  const url = `https://github.com/${IPA_REPO}.git`;
-  git(source, ["remote", "add", "origin", url]);
-  git(source, ["config", "remote.origin.promisor", "true"]);
-  git(source, ["config", "remote.origin.partialclonefilter", "blob:none"]);
-  git(source, ["config", "http.version", "HTTP/1.1"]);
-  git(source, ["sparse-checkout", "set", "--no-cone", "/*", "!/.repos/"]);
-  const ref = `refs/tags/${baseline.ipaTag}`;
-  run("git", ["fetch", "--filter=blob:none", "--depth=1", "origin", `${ref}:${ref}`], {
-    cwd: source, inherit: true,
-  });
-  if (git(source, ["rev-parse", `${ref}^{commit}`]).trim() !== baseline.sourceCommit) {
-    throw new Error("The IPA tag no longer points to the recorded commit");
+  const pending = mkdtempSync(join(dirname(source), ".u4-checkout-"));
+  try {
+    git(pending, ["init", "-q"]);
+    const url = `https://github.com/${IPA_REPO}.git`;
+    git(pending, ["remote", "add", "origin", url]);
+    git(pending, ["config", "remote.origin.promisor", "true"]);
+    git(pending, ["config", "remote.origin.partialclonefilter", "blob:none"]);
+    git(pending, ["config", "http.version", "HTTP/1.1"]);
+    git(pending, ["sparse-checkout", "set", "--no-cone", "/*", "!/.repos/"]);
+    const ref = `refs/tags/${baseline.ipaTag}`;
+    run("git", ["fetch", "--filter=blob:none", "--depth=1", "origin", `${ref}:${ref}`], {
+      cwd: pending, inherit: true,
+    });
+    if (git(pending, ["rev-parse", `${ref}^{commit}`]).trim() !== baseline.sourceCommit) {
+      throw new Error("The IPA tag no longer points to the recorded commit");
+    }
+    run("git", ["checkout", "--detach", baseline.sourceCommit], { cwd: pending, inherit: true });
+    assertSource(pending, baseline);
+    if (existsSync(source)) throw new Error(`Checkout destination already exists: ${source}`);
+    renameSync(pending, source);
+  } finally {
+    rmSync(pending, { recursive: true, force: true });
   }
-  run("git", ["checkout", "--detach", baseline.sourceCommit], { cwd: source, inherit: true });
-  assertSource(source, baseline);
   installDependencies(source, baseline);
   return source;
 }
