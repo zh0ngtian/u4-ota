@@ -140,7 +140,7 @@ export function getFingerprint(source: string, baseline: Baseline): Fingerprint 
   const app = join(source, "apps/mobile");
   const output = run("node", ["-e", `
     const { resolveRuntimeVersionAsync } = require("expo-updates/utils/build/resolveRuntimeVersionAsync");
-    resolveRuntimeVersionAsync(process.cwd(), "ios", {}).then(result => {
+    resolveRuntimeVersionAsync(process.cwd(), "ios", {}, {}).then(result => {
       console.log("U4_FINGERPRINT=" + JSON.stringify(result));
     }).catch(error => { console.error(error.message); process.exitCode = 1; });
   `], { cwd: app, env: buildEnv(baseline) });
