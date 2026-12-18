@@ -136,14 +136,33 @@ export function assertSource(source: string, baseline: Baseline): void {
   }
 }
 
+function assertNode(source: string, baseline: Baseline, env: NodeJS.ProcessEnv): void {
+  const version = run("node", ["--version"], { cwd: source, env }).trim();
+  if (version !== `v${baseline.pins.node}`) {
+    throw new Error(`Use Node ${baseline.pins.node} for this IPA, found ${version}`);
+  }
+}
+
+export function installDependencies(source: string, baseline: Baseline): void {
+  const env = buildEnv(baseline);
+  assertNode(source, baseline, env);
+  const version = run("pnpm", ["--version"], { cwd: source, env }).trim();
+  if (version !== baseline.pins.pnpm) {
+    throw new Error(`Use pnpm ${baseline.pins.pnpm} for this IPA, found ${version}`);
+  }
+  run("pnpm", ["install", "--frozen-lockfile"], { cwd: source, env, inherit: true });
+}
+
 export function getFingerprint(source: string, baseline: Baseline): Fingerprint {
   const app = join(source, "apps/mobile");
+  const env = buildEnv(baseline);
+  assertNode(app, baseline, env);
   const output = run("node", ["-e", `
     const { resolveRuntimeVersionAsync } = require("expo-updates/utils/build/resolveRuntimeVersionAsync");
     resolveRuntimeVersionAsync(process.cwd(), "ios", {}, {}).then(result => {
       console.log("U4_FINGERPRINT=" + JSON.stringify(result));
     }).catch(error => { console.error(error.message); process.exitCode = 1; });
-  `], { cwd: app, env: buildEnv(baseline) });
+  `], { cwd: app, env });
   const line = output.split("\n").find((line) => line.startsWith("U4_FINGERPRINT="));
   if (!line) throw new Error("Expo did not produce a Runtime Version");
   const result = JSON.parse(line.slice("U4_FINGERPRINT=".length)) as {
@@ -204,11 +223,7 @@ export function prepareSource(baseline: Baseline, destination: string): string {
   }
   run("git", ["checkout", "--detach", baseline.sourceCommit], { cwd: source, inherit: true });
   assertSource(source, baseline);
-  const pnpm = run("pnpm", ["--version"], { cwd: source }).trim();
-  if (pnpm !== baseline.pins.pnpm) throw new Error(`Use pnpm ${baseline.pins.pnpm} for this IPA, found ${pnpm}`);
-  run("pnpm", ["install", "--frozen-lockfile"], {
-    cwd: source, env: buildEnv(baseline), inherit: true,
-  });
+  installDependencies(source, baseline);
   return source;
 }
 

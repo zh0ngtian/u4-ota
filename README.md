@@ -44,7 +44,7 @@ npm run ota -- publish --ipa-tag u4-v2.6.2 --channel stable
 npm run ota -- verify-live --ipa-tag u4-v2.6.2 --channel stable
 ```
 
-构建默认拉取隔离源码并按目标锁文件安装依赖。可以用 `--source /path/to/clean-checkout` 指定已安装锁定依赖、检出目标提交的**可丢弃**源码目录。构建会在该目录应用补丁。首次无补丁验收可在 beta 显式使用 `--baseline-smoke`。有补丁的发布使用普通命令。执行记录和失败诊断位于 `.work/`。
+构建默认拉取隔离源码。可以用 `--source /path/to/clean-checkout` 指定检出目标提交的**可丢弃**源码目录。构建会校验 Node、pnpm 和锁文件，再在该目录安装锁定依赖、应用补丁。首次无补丁验收可在 beta 显式使用 `--baseline-smoke`。有补丁的发布使用普通命令。执行记录和失败诊断位于 `.work/`。
 
 两个通道的活动记录按平台、原生指纹及 Embedded Update ID 隔离。发布脚本验证所有资源上传成功且匿名下载字节无误后，才切换对应条目。若资产已归档但索引推送失败，该版本仍不活跃。遇到远端改动时，检查新状态并重新构建。GitHub Raw CDN 与 Worker 目录缓存会延迟索引传播，用 `verify-live` 确认发布与回滚已经生效。
 

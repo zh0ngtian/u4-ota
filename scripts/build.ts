@@ -5,7 +5,7 @@ import {
   downloadUrl, type Asset, type Channel, type Manifest,
 } from "../worker/src/model.ts";
 import {
-  assertSource, buildEnv, getFingerprint, prepareSource, verifyFingerprint, type Baseline,
+  assertSource, buildEnv, getFingerprint, installDependencies, prepareSource, verifyFingerprint, type Baseline,
 } from "./baseline.ts";
 import type { Upload } from "./github.ts";
 import { digest, git, run, scratch, writeJson } from "./local.ts";
@@ -103,6 +103,7 @@ export function buildUpdate(options: {
   console.log(`Build evidence: ${directory}`);
   const source = options.source ? resolve(options.source) : prepareSource(baseline, join(directory, "source"));
   assertSource(source, baseline);
+  if (options.source) installDependencies(source, baseline);
   const before = getFingerprint(source, baseline);
   verifyFingerprint(baseline, before, baseline.fingerprint, directory, "before");
   if (patch) applyPatch(source, patch, directory);
