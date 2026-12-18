@@ -88,12 +88,49 @@ export async function savePublic(url: string, path: string): Promise<void> {
   await pipeline(Readable.from(response.body), createWriteStream(path, { flags: "wx" }));
 }
 
-export async function verifyPublic(url: string, expected: string, expectedBytes?: number): Promise<void> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(600000) });
+const rangeSize = 4 * 1024 * 1024;
+const rangeConcurrency = 4;
+
+async function* publicAssetChunks(url: string) {
+  const response = await fetch(url, {
+    headers: { "Accept-Encoding": "identity" },
+    signal: AbortSignal.timeout(600000),
+  });
   if (!response.ok || !response.body) throw new Error(`Public GET failed with HTTP ${response.status}: ${url}`);
+  const length = Number(response.headers.get("Content-Length"));
+  const encoding = response.headers.get("Content-Encoding");
+  if (!Number.isSafeInteger(length) || length <= rangeSize * rangeConcurrency ||
+      response.headers.get("Accept-Ranges") !== "bytes" || (encoding && encoding !== "identity")) {
+    yield* response.body;
+    return;
+  }
+
+  // Large GitHub asset streams can stall mid-transfer. Each range must cover the original bytes.
+  await response.body.cancel();
+  const offsets = Array.from({ length: Math.ceil(length / rangeSize) }, (_, index) => index * rangeSize);
+  for (let index = 0; index < offsets.length; index += rangeConcurrency) {
+    const chunks = await Promise.all(offsets.slice(index, index + rangeConcurrency).map(async (start) => {
+      const end = Math.min(start + rangeSize, length) - 1;
+      const range = await fetch(url, {
+        headers: { Range: `bytes=${start}-${end}`, "Accept-Encoding": "identity" },
+        signal: AbortSignal.timeout(120000),
+      });
+      if (range.status !== 206 || range.headers.get("Content-Range") !== `bytes ${start}-${end}/${length}`) {
+        await range.body?.cancel();
+        throw new Error(`Invalid public byte range ${start}-${end}: ${url}`);
+      }
+      const bytes = new Uint8Array(await range.arrayBuffer());
+      if (bytes.length !== end - start + 1) throw new Error(`Incomplete public byte range ${start}-${end}: ${url}`);
+      return bytes;
+    }));
+    yield* chunks;
+  }
+}
+
+export async function verifyPublic(url: string, expected: string, expectedBytes?: number): Promise<void> {
   const hash = createHash("sha256");
   let bytes = 0;
-  for await (const chunk of response.body) {
+  for await (const chunk of publicAssetChunks(url)) {
     bytes += chunk.length;
     hash.update(chunk);
   }
