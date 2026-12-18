@@ -4,11 +4,11 @@
   "active": {
     "ios/db4cdc0dd1bec305eb032fdf921fe98b8cf99298/b608b2c1-1dc8-45a0-9f24-e4c961ca93cf/beta": {
       "kind": "update",
-      "id": "a05ab8ca-a887-4f32-bbcd-2a33eedf333b",
-      "tag": "ota-beta-u4-v2.6.2-a05ab8caa8874f32bbcd2a33eedf333b",
-      "createdAt": "2026-12-18T16:03:11.416Z",
+      "id": "fc82ad3e-4f61-4f8d-8b68-a8836f321e7b",
+      "tag": "ota-beta-u4-v2.6.2-fc82ad3e4f614f8d8b68a8836f321e7b",
+      "createdAt": "2026-12-18T16:08:47.014Z",
       "ipaTag": "u4-v2.6.2",
-      "manifestSha256": "f9d70cb8e68fa0f6079b297caaee1233345eccf656a747cb855d406cb1753dba"
+      "manifestSha256": "62798ea510970427e0fc45dd479624c995dcdf7142cb7ddfa9d140be05a67c3d"
     }
   }
 }
