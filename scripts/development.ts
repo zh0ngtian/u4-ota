@@ -12,7 +12,6 @@ import { indexedPublications, type indexSnapshot } from "./store.ts";
 export function initializeDevelopment(baseline?: Baseline): void {
   if (baseline) assertToolchain(root, baseline);
   run("gh", ["auth", "status", "--active", "--hostname", "github.com"], { cwd: root, inherit: true });
-  run("npm", ["ci"], { cwd: root, inherit: true });
   const helper = "credential.https://github.com.helper";
   const settings = git(root, ["config", "--local", "--null", "--list"]).split("\0");
   if (!settings.some((setting) => setting.startsWith(`${helper}\n`))) {

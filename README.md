@@ -26,7 +26,7 @@ U4_IPA_TAG=u4-v2.6.2
 npm run ota -- init --ipa-tag "$U4_IPA_TAG"
 ```
 
-`init` 核对工具版本和本机 GitHub 登录状态，通过锁文件安装 OTA 仓库依赖，并在当前克隆中设置 GitHub CLI 凭证助手。按需在克隆中设置自己的 `git config --local user.name` 和 `git config --local user.email`。两台 Mac 均从 GitHub 和公开注册表取得源码和依赖，使用自己的本机授权。
+`init` 核对工具版本和本机 GitHub 登录状态，并在当前克隆中设置 GitHub CLI 凭证助手。`sync` 按目标 IPA 锁文件安装开发依赖，Worker 部署工具按下方运维命令安装。按需在克隆中设置自己的 `git config --local user.name` 和 `git config --local user.email`。两台 Mac 均从 GitHub 和公开注册表取得源码和依赖，使用自己的本机授权。
 
 ## 同步基线和编辑补丁
 
@@ -112,6 +112,7 @@ npm run ota -- verify-live --ipa-tag "$IPA_TAG" --channel stable
 ## Worker 运维
 
 ```sh
+npm ci
 npm test
 npm run deploy -- --dry-run
 # 首次授权或授权过期时在本机运行
