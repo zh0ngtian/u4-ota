@@ -27,7 +27,7 @@ let token: string | undefined;
 
 async function github<T>(
   path: string,
-  { method = "GET", body, uploadType }: { method?: string; body?: string | Buffer; uploadType?: string } = {},
+  { method = "GET", body, uploadType }: { method?: string; body?: string | Buffer<ArrayBuffer>; uploadType?: string } = {},
 ): Promise<T> {
   token ??= run("gh", ["auth", "token", "--hostname", "github.com"]).trim();
   const host = uploadType ? "uploads.github.com" : "api.github.com";
@@ -85,7 +85,7 @@ export async function readPublic(url: string, maximum: number): Promise<Buffer> 
 export async function savePublic(url: string, path: string): Promise<void> {
   const response = await fetch(url, { signal: AbortSignal.timeout(600000) });
   if (!response.ok || !response.body) throw new Error(`Public GET failed with HTTP ${response.status}: ${url}`);
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(path, { flags: "wx" }));
+  await pipeline(Readable.from(response.body), createWriteStream(path, { flags: "wx" }));
 }
 
 export async function verifyPublic(url: string, expected: string, expectedBytes?: number): Promise<void> {

@@ -79,7 +79,7 @@ test("an exact tuple serves its own update even when another IPA has the same fi
 
 test("mismatched requests and the current update return an empty Expo 204 without downloading a manifest", async () => {
   const { request, fetched } = server();
-  for (const headers of [
+  const requests: Record<string, string>[] = [
     { "Expo-Runtime-Version": "f".repeat(40) },
     { "Expo-Embedded-Update-ID": stableID },
     { "Expo-Embedded-Update-ID": "" },
@@ -87,7 +87,8 @@ test("mismatched requests and the current update return an empty Expo 204 withou
     { "Expo-Platform": "android" },
     { "Expo-Current-Update-ID": stableID },
     { "Expo-Channel-Name": "beta", "Expo-Embedded-Update-ID": newer.embeddedUpdateId },
-  ]) {
+  ];
+  for (const headers of requests) {
     const response = await request(headers);
     assert.equal(response.status, 204);
     assert.equal(response.headers.get("Expo-Protocol-Version"), "1");

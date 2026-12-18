@@ -53,7 +53,7 @@ async function jsonFrom<T>(
   url: string,
   seconds: number,
   io: WorkerIO,
-  validate: (data: Uint8Array) => T | Promise<T>,
+  validate: (data: Uint8Array<ArrayBuffer>) => T | Promise<T>,
 ): Promise<T> {
   const key = new Request(new URL(`/_u4_cache/${cachedPath}`, origin));
   const cached = await io.cache?.match(key);

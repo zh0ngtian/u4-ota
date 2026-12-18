@@ -193,6 +193,7 @@ export function prepareSource(baseline: Baseline, destination: string): string {
   git(source, ["remote", "add", "origin", url]);
   git(source, ["config", "remote.origin.promisor", "true"]);
   git(source, ["config", "remote.origin.partialclonefilter", "blob:none"]);
+  git(source, ["config", "http.version", "HTTP/1.1"]);
   git(source, ["sparse-checkout", "set", "--no-cone", "/*", "!/.repos/"]);
   const ref = `refs/tags/${baseline.ipaTag}`;
   run("git", ["fetch", "--filter=blob:none", "--depth=1", "origin", `${ref}:${ref}`], {
@@ -205,7 +206,7 @@ export function prepareSource(baseline: Baseline, destination: string): string {
   assertSource(source, baseline);
   const pnpm = run("pnpm", ["--version"], { cwd: source }).trim();
   if (pnpm !== baseline.pins.pnpm) throw new Error(`Use pnpm ${baseline.pins.pnpm} for this IPA, found ${pnpm}`);
-  run("pnpm", ["install", "--frozen-lockfile", "--filter=@t3tools/mobile..."], {
+  run("pnpm", ["install", "--frozen-lockfile"], {
     cwd: source, env: buildEnv(baseline), inherit: true,
   });
   return source;
