@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "appVersion": "2.6.2",
+  "buildNumber": "1",
+  "bundleIdentifier": "com.zh0ngtian.u4",
+  "minimumIOS": "18.0",
+  "runtimeVersion": "db4cdc0dd1bec305eb032fdf921fe98b8cf99298",
+  "embeddedUpdateId": "b608b2c1-1dc8-45a0-9f24-e4c961ca93cf",
+  "embeddedCreatedAt": "2026-12-18T01:34:51.400Z",
+  "embeddedLaunchSha256": "b879a5a8ff391b965d705a21409214913d0a9715dbaef37878c93f7f08aab5fe",
+  "ipaSha256": "24882fa55bdce14be31b00997b9d809b2b0032f04454dcfb0a01e90d2e85a081",
+  "ipaBytes": 52204168,
+  "xcodeBuild": "27B52",
+  "sdk": "iphoneos27.2",
+  "ipaTag": "u4-v2.6.2",
+  "ipaUrl": "https://github.com/zh0ngtian/t3code/releases/download/u4-v2.6.2/U4-unsigned.ipa",
+  "sourceCommit": "73332b5815a08aac6bdac2d80bc3f3c2592398ae",
+  "upstreamCommit": "727ae1b7be1a16ec7b9f8ea07728092dc6ea623c",
+  "lockSha256": "52fddd7389a137699d1f618d1490b1f70605a265b8367a1869b6360c81204455",
+  "config": {
+    "appVariant": "production",
+    "u4Ios": true,
+    "expoNoDotenv": true,
+    "versionPolicy": "fingerprint",
+    "publicEnv": {
+      "T3CODE_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsudDMuY29kZXMk",
+      "T3CODE_CLERK_JWT_TEMPLATE": "t3-relay",
+      "T3CODE_RELAY_URL": "https://relay.t3.codes"
+    }
+  },
+  "pins": {
+    "node": "26.14.0",
+    "pnpm": "12.26.0",
+    "expo": "58.0.26",
+    "expoUpdates": "~58.0.22"
+  },
+  "fingerprint": null
+}
