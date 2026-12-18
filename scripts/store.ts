@@ -1,10 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
-  INDEX_BRANCH, INDEX_PATH, parseIndex, type ReleaseIndex,
+  INDEX_BRANCH, INDEX_PATH, parseIndex, type ActiveHead, type ReleaseIndex,
 } from "../worker/src/model.ts";
-import { git, json } from "./local.ts";
+import { git, json, withTemporaryIndex } from "./local.ts";
 
 export const indexRef = `refs/heads/${INDEX_BRANCH}`;
 export const emptyIndex: ReleaseIndex = { schema: 1, stablePatchTag: null, active: {} };
@@ -13,6 +10,18 @@ export function indexSnapshot(cwd: string): { commit: string; index: ReleaseInde
   git(cwd, ["fetch", "--prune", "--tags", "origin"]);
   const commit = git(cwd, ["rev-parse", `refs/remotes/origin/${INDEX_BRANCH}`]).trim();
   return { commit, index: parseIndex(git(cwd, ["show", `${commit}:${INDEX_PATH}`])) };
+}
+
+export function indexedPublications(cwd: string, commit: string, tag?: string) {
+  const history = git(cwd, ["log", "--format=%H", ...(tag ? ["-S", `\"${tag}\"`] : []), commit, "--", INDEX_PATH]);
+  const releases = new Map<string, { key: string; head: ActiveHead }>();
+  for (const revision of history.trim().split("\n").filter(Boolean)) {
+    const index = parseIndex(git(cwd, ["show", `${revision}:${INDEX_PATH}`]));
+    for (const [key, head] of Object.entries(index.active)) {
+      if ((!tag || head.tag === tag) && !releases.has(head.tag)) releases.set(head.tag, { key, head });
+    }
+  }
+  return releases;
 }
 
 export function requireRefs(cwd: string, expected: Record<string, string | null>): void {
@@ -34,9 +43,7 @@ export function commitFiles(
   files: Record<string, string>,
   message: string,
 ): string {
-  const temporary = mkdtempSync(join(tmpdir(), "u4-git-index-"));
-  const env = { ...process.env, GIT_INDEX_FILE: join(temporary, "index") };
-  try {
+  return withTemporaryIndex((env) => {
     git(cwd, ["read-tree", ...(parent ? [parent] : ["--empty"])], { env });
     for (const [file, content] of Object.entries(files)) {
       const blob = git(cwd, ["hash-object", "-w", "--stdin"], { input: content }).trim();
@@ -44,9 +51,7 @@ export function commitFiles(
     }
     const tree = git(cwd, ["write-tree"], { env }).trim();
     return git(cwd, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message]).trim();
-  } finally {
-    rmSync(temporary, { recursive: true });
-  }
+  });
 }
 
 export function pushIndex(

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +33,15 @@ export function run(executable: string, args: string[], options: {
 
 export function git(cwd: string, args: string[], options: { input?: string; env?: NodeJS.ProcessEnv } = {}) {
   return run("git", args, { cwd, ...options });
+}
+
+export function withTemporaryIndex<T>(action: (env: NodeJS.ProcessEnv) => T): T {
+  const temporary = mkdtempSync(join(tmpdir(), "u4-git-index-"));
+  try {
+    return action({ ...process.env, GIT_INDEX_FILE: join(temporary, "index") });
+  } finally {
+    rmSync(temporary, { recursive: true });
+  }
 }
 
 export function assertClean(cwd: string): void {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import {
   downloadUrl, type Asset, type Channel, type Manifest,
@@ -9,8 +9,8 @@ import {
 } from "./baseline.ts";
 import type { Upload } from "./github.ts";
 import { digest, git, run, scratch, writeJson } from "./local.ts";
+import { applyPatch } from "./patch.ts";
 
-export const patchPath = "patches/u4.patch";
 const contentTypes: Record<string, string> = {
   aac: "audio/aac", avif: "image/avif", gif: "image/gif", heic: "image/heic",
   jpeg: "image/jpeg", jpg: "image/jpeg", json: "application/json", mp3: "audio/mpeg",
@@ -18,12 +18,6 @@ const contentTypes: Record<string, string> = {
   png: "image/png", svg: "image/svg+xml", ttf: "font/ttf", wav: "audio/wav",
   webp: "image/webp", woff: "font/woff", woff2: "font/woff2",
 };
-
-export function readPatch(repo: string, commit: string): string {
-  return git(repo, ["ls-tree", "--name-only", commit, "--", patchPath]).trim()
-    ? git(repo, ["show", `${commit}:${patchPath}`])
-    : "";
-}
 
 export function expoAsset(exportDir: string, file: string, ext: string, tag: string, launch = false) {
   const path = resolve(exportDir, file);
@@ -75,18 +69,18 @@ function publicExpoConfig(app: string, baseline: Baseline) {
   };
 }
 
-function applyPatch(source: string, patch: string, directory: string) {
-  const patchFile = join(directory, "u4.patch");
-  writeFileSync(patchFile, patch);
-  git(source, ["apply", "--check", "--index", patchFile]);
-  git(source, ["apply", "--index", patchFile]);
-  const files = git(source, ["diff", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
-  const unsafe = files.filter((file) => !(
-    file.startsWith("apps/mobile/src/") || file.startsWith("apps/mobile/assets/") ||
-    file.startsWith("packages/client-runtime/src/") || file.startsWith("packages/shared/src/")
-  ));
-  if (unsafe.length) throw new Error(`OTA patch changes files outside mobile source and client code: ${unsafe.join(", ")}`);
-  if (!files.length) throw new Error("OTA patch did not change the source");
+export function checkSourcePatch(options: { baseline: Baseline; source?: string; patch: string; directory: string }) {
+  const { baseline, patch, directory } = options;
+  const source = options.source ? resolve(options.source) : prepareSource(baseline, join(directory, "source"));
+  assertSource(source, baseline);
+  if (options.source) installDependencies(source, baseline);
+  const before = getFingerprint(source, baseline);
+  verifyFingerprint(baseline, before, baseline.fingerprint, directory, "before");
+  if (patch) applyPatch(source, patch, directory);
+  const after = getFingerprint(source, baseline);
+  verifyFingerprint(baseline, after, before, directory, "after");
+  console.log(`Verified iOS Runtime Version ${after.hash}`);
+  return { source, runtimeVersion: after.hash };
 }
 
 export function buildUpdate(options: {
@@ -101,15 +95,7 @@ export function buildUpdate(options: {
   mkdirSync(scratch, { recursive: true });
   const directory = mkdtempSync(join(scratch, `${tag}-`));
   console.log(`Build evidence: ${directory}`);
-  const source = options.source ? resolve(options.source) : prepareSource(baseline, join(directory, "source"));
-  assertSource(source, baseline);
-  if (options.source) installDependencies(source, baseline);
-  const before = getFingerprint(source, baseline);
-  verifyFingerprint(baseline, before, baseline.fingerprint, directory, "before");
-  if (patch) applyPatch(source, patch, directory);
-  const after = getFingerprint(source, baseline);
-  verifyFingerprint(baseline, after, before, directory, "after");
-  console.log(`Verified iOS Runtime Version ${after.hash}`);
+  const { source, runtimeVersion } = checkSourcePatch({ baseline, source: options.source, patch, directory });
 
   const app = join(source, "apps/mobile");
   const env = buildEnv(baseline);
@@ -151,7 +137,7 @@ export function buildUpdate(options: {
   const manifest: Manifest = {
     id,
     createdAt,
-    runtimeVersion: after.hash,
+    runtimeVersion,
     launchAsset: launch.asset,
     assets: [...selected.values()].map(({ asset }) => asset),
     metadata: { channel, ipaTag: baseline.ipaTag, embeddedUpdateId: baseline.embeddedUpdateId },

@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   IPA_REPO, ipaTag, runtime, sha256, uuid, validTime,
   type BaselineIdentity,
@@ -80,6 +80,13 @@ export function loadBaseline(commit: string, tag: string): Baseline {
   return readBaseline(git(root, ["show", `${commit}:${baselinePath(tag)}`]), tag);
 }
 
+export function baselineTags(commit: string): string[] {
+  return git(root, ["ls-tree", "-r", "--name-only", "-z", commit, "--", "releases/ipa"])
+    .split("\0")
+    .map((file) => /^releases\/ipa\/([^/]+)\/release\.json$/.exec(file)?.[1])
+    .filter((tag): tag is string => tag !== undefined && ipaTag.test(tag));
+}
+
 function recipe(source: string, commit: string): BuildConfig {
   const envFile = git(source, ["show", `${commit}:.env.example`]);
   const publicEnv: BuildConfig["publicEnv"] = {};
@@ -128,8 +135,13 @@ export function buildEnv(baseline: Baseline): NodeJS.ProcessEnv {
 }
 
 export function assertSource(source: string, baseline: Baseline): void {
+  assertSourceRevision(source, baseline);
   assertClean(source);
-  if (git(source, ["rev-parse", "HEAD"]).trim() !== baseline.sourceCommit ||
+}
+
+export function assertSourceRevision(source: string, baseline: Baseline): void {
+  if (realpathSync(git(source, ["rev-parse", "--show-toplevel"]).trim()) !== realpathSync(source) ||
+      git(source, ["rev-parse", "HEAD"]).trim() !== baseline.sourceCommit ||
       digest(readFileSync(join(source, "pnpm-lock.yaml"))) !== baseline.lockSha256 ||
       json(recipe(source, baseline.sourceCommit)) !== json(baseline.config)) {
     throw new Error("The source commit, dependency lock, or public build recipe differs from the target IPA");
@@ -143,13 +155,18 @@ function assertNode(source: string, baseline: Baseline, env: NodeJS.ProcessEnv):
   }
 }
 
-export function installDependencies(source: string, baseline: Baseline): void {
+export function assertToolchain(source: string, baseline: Baseline): NodeJS.ProcessEnv {
   const env = buildEnv(baseline);
   assertNode(source, baseline, env);
   const version = run("pnpm", ["--version"], { cwd: source, env }).trim();
   if (version !== baseline.pins.pnpm) {
     throw new Error(`Use pnpm ${baseline.pins.pnpm} for this IPA, found ${version}`);
   }
+  return env;
+}
+
+export function installDependencies(source: string, baseline: Baseline): void {
+  const env = assertToolchain(source, baseline);
   run("pnpm", ["install", "--frozen-lockfile"], { cwd: source, env, inherit: true });
 }
 
@@ -206,6 +223,8 @@ export function verifyFingerprint(
 
 export function prepareSource(baseline: Baseline, destination: string): string {
   const source = resolve(destination);
+  assertNode(root, baseline, buildEnv(baseline));
+  mkdirSync(dirname(source), { recursive: true });
   mkdirSync(source);
   git(source, ["init", "-q"]);
   const url = `https://github.com/${IPA_REPO}.git`;

@@ -1,25 +1,39 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  INDEX_PATH, OTA_REPO, WORKER_URL, downloadUrl, isChannel, keyFor, otaTag, parseIndex,
-  parseManifest, type ActiveHead, type Channel, type Manifest, type UpdateHead,
+  INDEX_PATH, OTA_REPO, WORKER_URL, isChannel, keyFor, parseIndex,
+  parseManifest, type ActiveHead, type Channel, type UpdateHead,
 } from "../worker/src/model.ts";
-import { loadBaseline, prepareSource, recordIPA, type Baseline } from "./baseline.ts";
-import { buildUpdate, readPatch } from "./build.ts";
+import { assertSource, loadBaseline, prepareSource, recordIPA, type Baseline } from "./baseline.ts";
+import { buildUpdate, checkSourcePatch } from "./build.ts";
 import {
-  archive, assertImmutability, readPublic, release, verifyDownloads, type Upload,
+  evidenceDirectory, exportPatch, initializeDevelopment, reportStatus, sourceDirectory, syncSource,
+} from "./development.ts";
+import {
+  archive, assertImmutability, release, type Upload,
 } from "./github.ts";
-import { assertClean, digest, git, json, root, scratch, writeJson } from "./local.ts";
-import { indexRef, indexSnapshot, initializeIndex, pushIndex, requireRefs } from "./store.ts";
+import { assertClean, digest, git, json, root } from "./local.ts";
+import { applyPatch, patchPath, readPatch } from "./patch.ts";
+import {
+  promotedManifest, readArchived, verifyManifestAssets, writeArchivedManifest, writeReceipt, type Receipt,
+} from "./releases.ts";
+import { indexedPublications, indexRef, indexSnapshot, initializeIndex, pushIndex, requireRefs } from "./store.ts";
 
 const usage = `U4 OTA
+  npm run ota -- init [--ipa-tag TAG]
+  npm run ota -- status [--ipa-tag TAG] [--channel beta|stable] [--history] [--json]
+  npm run ota -- sync --ipa-tag TAG [--destination CHECKOUT]
+  npm run ota -- apply-patch --ipa-tag TAG [--source CHECKOUT] [--from GIT_REF]
+  npm run ota -- export-patch --ipa-tag TAG [--source CHECKOUT]
+  npm run ota -- check --ipa-tag TAG [--source CLEAN_CHECKOUT]
   npm run ota -- record-ipa --ipa-tag TAG --source CHECKOUT --upstream FULL_SHA [--ipa FILE]
   npm run ota -- prepare --ipa-tag TAG --destination NEW_DIR
   npm run ota -- stable-patch
   npm run ota -- build --ipa-tag TAG --channel beta|stable [--source CLEAN_CHECKOUT] [--baseline-smoke]
   npm run ota -- publish --ipa-tag TAG --channel beta|stable [--source CLEAN_CHECKOUT] [--baseline-smoke]
+  npm run ota -- promote --ipa-tag TAG --from BETA_OTA_TAG [--source CLEAN_CHECKOUT] [--dry-run]
   npm run ota -- rollback --ipa-tag TAG --channel beta|stable --to OTA_TAG|embedded
   npm run ota -- verify-live --ipa-tag TAG --channel beta|stable [--worker-url URL]
 `;
@@ -34,10 +48,14 @@ const { values } = parseArgs({
     "ipa": { type: "string" },
     "channel": { type: "string" },
     "destination": { type: "string" },
+    "from": { type: "string" },
     "to": { type: "string" },
     "worker-url": { type: "string" },
     "stable-base": { type: "string" },
     "baseline-smoke": { type: "boolean" },
+    "history": { type: "boolean" },
+    "json": { type: "boolean" },
+    "dry-run": { type: "boolean" },
     "help": { type: "boolean" },
   },
 });
@@ -64,33 +82,16 @@ function sourceFor(channel: Channel) {
   return { branch, previous, commit };
 }
 
-function nextPublication(baseline: Baseline, channel: Channel, previous?: ActiveHead) {
+function nextPublication(baseline: Baseline, channel: Channel, ...previous: (ActiveHead | undefined)[]) {
   const id = randomUUID();
   return {
     id,
     tag: `ota-${channel}-${baseline.ipaTag}-${id.replaceAll("-", "")}`,
     createdAt: new Date(Math.max(
       Date.now(), Date.parse(baseline.embeddedCreatedAt) + 1,
-      previous ? Date.parse(previous.createdAt) + 1 : 0,
+      ...previous.map((head) => head ? Date.parse(head.createdAt) + 1 : 0),
     )).toISOString(),
   };
-}
-
-type Receipt = {
-  schema: 1;
-  channel: Channel;
-  baseline: Baseline;
-  patchCommit: string;
-  patchSha256: string;
-  stablePatchTag: string | null;
-  head: ActiveHead;
-  rollbackOf?: string;
-};
-
-function writeReceipt(directory: string, receipt: Receipt): Upload {
-  const path = join(directory, "ota.json");
-  writeJson(path, receipt);
-  return { name: "ota.json", path, contentType: "application/json" };
 }
 
 async function activate(
@@ -108,6 +109,7 @@ async function activate(
   const archived = await archive(head.tag, receipt.patchCommit, files, channel === "beta",
     `U4 ${channel}  ·  ${baseline.ipaTag}  ·  ${baseline.runtimeVersion}\n\n` +
       `Embedded Update ID ${baseline.embeddedUpdateId}\n\n` +
+      (receipt.promotedFrom ? `Promoted beta release \`${receipt.promotedFrom}\`.\n\n` : "") +
       `U4 is an unofficial iOS client based on T3 Code. Compatibility metadata is in ota.json.`);
   const index = structuredClone(snapshot.index);
   index.active[keyFor(baseline, channel)] = head;
@@ -149,31 +151,35 @@ async function buildOrPublish(
   else console.log(`Verified export: ${built.directory}`);
 }
 
-async function readArchived(tag: string, baseline: Baseline, channel: Channel) {
-  if (!otaTag.test(tag) || !tag.startsWith(`ota-${channel}-${baseline.ipaTag}-`)) {
-    throw new Error("Select an OTA release in this channel for this exact IPA");
+async function promote(snapshot: ReturnType<typeof indexSnapshot>, baseline: Baseline, target: string) {
+  const source = sourceFor("stable");
+  const patch = readPatch(root, source.commit);
+  const beta = await readArchived(target, baseline, "beta");
+  const previous = snapshot.index.active[keyFor(baseline, "stable")];
+  const next = nextPublication(baseline, "stable", previous, beta.receipt.head);
+  const indexed = indexedPublications(root, snapshot.commit, target).get(target);
+  const manifest = promotedManifest(baseline, beta, patch, indexed, next);
+  if (previous?.kind === "update" && !values["dry-run"]) {
+    const current = await readArchived(previous.tag, baseline, "stable");
+    if (current.receipt.promotedFrom === target) {
+      console.log(`${target} is already active on stable as ${previous.tag}`);
+      return;
+    }
   }
-  const published = await release(OTA_REPO, tag);
-  if (published.draft || !published.immutable) throw new Error("The rollback target is not immutable");
-  const bytes = await readPublic(downloadUrl(tag, "ota.json"), 1024 * 1024);
-  const receipt = JSON.parse(bytes.toString("utf8")) as Receipt;
-  if (published.assets.find(({ name }) => name === "ota.json")?.digest !== `sha256:${digest(bytes)}` ||
-      receipt.schema !== 1 || receipt.head.tag !== tag || receipt.head.kind !== "update" ||
-      receipt.channel !== channel || receipt.baseline.ipaSha256 !== baseline.ipaSha256 ||
-      keyFor(receipt.baseline, channel) !== keyFor(baseline, channel)) {
-    throw new Error("The historical update is incompatible with this IPA");
-  }
-  const body = await readPublic(downloadUrl(tag, "manifest.json"), 1024 * 1024);
-  if (digest(body) !== receipt.head.manifestSha256) throw new Error("Historical manifest SHA-256 mismatch");
-  const archivedCommit = git(root, ["rev-parse", `refs/tags/${tag}^{commit}`]).trim();
-  if (receipt.patchCommit !== archivedCommit || receipt.patchSha256 !== digest(readPatch(root, archivedCommit))) {
-    throw new Error("Historical patch provenance does not match its Git tag");
-  }
-  const manifest = parseManifest(body.toString("utf8"), baseline, receipt.head, channel);
-  await verifyDownloads([manifest.launchAsset, ...manifest.assets].map((asset) => ({
-    url: asset.url, hash: Buffer.from(asset.hash, "base64url").toString("hex"),
-  })));
-  return { receipt, manifest };
+  const directory = evidenceDirectory(next.tag);
+  checkSourcePatch({ baseline, source: values.source, patch, directory });
+  await verifyManifestAssets(manifest);
+  const file = writeArchivedManifest(directory, manifest);
+  const head: UpdateHead = {
+    kind: "update", ...next, ipaTag: baseline.ipaTag, manifestSha256: digest(readFileSync(file.path)),
+  };
+  const receipt: Receipt = {
+    schema: 1, channel: "stable", baseline, head, patchCommit: source.commit,
+    patchSha256: beta.receipt.patchSha256, stablePatchTag: next.tag, promotedFrom: target,
+  };
+  const files = [writeReceipt(directory, receipt), file];
+  if (values["dry-run"]) console.log(`Verified promotion of ${target}: ${directory}`);
+  else await activate(snapshot, receipt, files, source);
 }
 
 async function rollback(
@@ -185,13 +191,13 @@ async function rollback(
     throw new Error("That rollback target is already active");
   }
   const next = nextPublication(baseline, channel, previous);
-  mkdirSync(scratch, { recursive: true });
-  const directory = mkdtempSync(join(scratch, `${next.tag}-`));
+  const directory = evidenceDirectory(next.tag);
   let stablePatchTag = snapshot.index.stablePatchTag;
   let files: Upload[] = [];
   let head: ActiveHead;
   let patchCommit: string;
   let patchSha256: string;
+  let promotedFrom: string | undefined;
   if (target === "embedded") {
     head = { kind: "embedded", tag: next.tag, createdAt: next.createdAt, ipaTag: baseline.ipaTag };
     patchCommit = git(root, ["rev-parse", `refs/remotes/origin/${branchFor(channel)}`]).trim();
@@ -199,19 +205,20 @@ async function rollback(
     if (stablePatchTag === previous.tag) stablePatchTag = null;
   } else {
     const archived = await readArchived(target, baseline, channel);
+    await verifyManifestAssets(archived.manifest);
     patchCommit = archived.receipt.patchCommit;
     patchSha256 = archived.receipt.patchSha256;
+    promotedFrom = archived.receipt.promotedFrom;
     const manifest = { ...archived.manifest, id: next.id, createdAt: next.createdAt };
-    const manifestFile = join(directory, "manifest.json");
-    writeJson(manifestFile, manifest);
+    const file = writeArchivedManifest(directory, manifest);
     head = { kind: "update", ...next, ipaTag: baseline.ipaTag,
-      manifestSha256: digest(readFileSync(manifestFile)) };
-    files = [{ name: "manifest.json", path: manifestFile, contentType: "application/json" }];
+      manifestSha256: digest(readFileSync(file.path)) };
+    files = [file];
     if (stablePatchTag === previous.tag) stablePatchTag = next.tag;
   }
   const receipt: Receipt = {
     schema: 1, channel, baseline, head, patchCommit, patchSha256, stablePatchTag,
-    rollbackOf: target === "embedded" ? previous.tag : target,
+    rollbackOf: target === "embedded" ? previous.tag : target, promotedFrom,
   };
   await activate(snapshot, receipt, [writeReceipt(directory, receipt), ...files]);
 }
@@ -255,11 +262,9 @@ async function verifyLive(snapshot: ReturnType<typeof indexSnapshot>, baseline: 
     if (response.status !== 200) throw new Error(`Worker has not exposed ${head.tag}: HTTP ${response.status}`);
     const body = await response.text();
     if (digest(body) !== head.manifestSha256) throw new Error("Live manifest does not match the active index");
-    const manifest: Manifest = parseManifest(body, baseline, head, channel);
+    const manifest = parseManifest(body, baseline, head, channel);
     await expect204({ "Expo-Current-Update-ID": head.id });
-    await verifyDownloads([manifest.launchAsset, ...manifest.assets].map((asset) => ({
-      url: asset.url, hash: Buffer.from(asset.hash, "base64url").toString("hex"),
-    })));
+    await verifyManifestAssets(manifest);
     console.log(`Verified ${manifest.assets.length + 1} live assets`);
   }
   console.log(`Verified ${baseline.ipaTag} / ${channel} at ${worker}`);
@@ -267,11 +272,26 @@ async function verifyLive(snapshot: ReturnType<typeof indexSnapshot>, baseline: 
 
 async function main() {
   if (!action || action === "--help" || action === "-h" || values.help) return console.log(usage);
+  if (values["dry-run"] && action !== "promote") throw new Error("--dry-run is supported by promote");
+  if (values.from !== undefined && action !== "promote" && action !== "apply-patch") {
+    throw new Error("--from is supported by promote and apply-patch");
+  }
+  if (action === "promote" && values.channel !== undefined) {
+    throw new Error("promote targets stable and expects a beta release through --from");
+  }
+  if (action === "init" && !values["ipa-tag"]) return initializeDevelopment();
   if (action === "init-index") {
     console.log(initializeIndex(root));
     return;
   }
   const snapshot = indexSnapshot(root);
+  const channel = values.channel;
+  if (channel !== undefined && !isChannel(channel)) throw new Error("--channel must be stable or beta");
+  if (action === "status") {
+    return reportStatus(snapshot, {
+      tag: values["ipa-tag"], channel, history: values.history ?? false, json: values.json ?? false,
+    });
+  }
   if (action === "stable-patch") {
     const tag = snapshot.index.stablePatchTag;
     if (tag) {
@@ -289,11 +309,33 @@ async function main() {
     return;
   }
   const baseline = loadBaseline(snapshot.commit, required("ipa-tag"));
-  if (action === "prepare") {
-    console.log(prepareSource(baseline, required("destination")));
-    return;
+  switch (action) {
+    case "init":
+      return initializeDevelopment(baseline);
+    case "prepare":
+      return console.log(prepareSource(baseline, required("destination")));
+    case "sync":
+      return console.log(syncSource(baseline, values.destination));
+    case "export-patch":
+      return console.log(`Saved ${exportPatch(baseline, values.source)}`);
+    case "apply-patch": {
+      const source = sourceDirectory(baseline, values.source);
+      assertSource(source, baseline);
+      const revision = git(root, ["rev-parse", "--verify", "--end-of-options", `${values.from ?? "HEAD"}^{commit}`]).trim();
+      const patch = readPatch(root, revision);
+      if (!patch) return console.log(`No OTA patch at ${revision} for ${baseline.ipaTag}`);
+      applyPatch(source, patch, evidenceDirectory(`patch-${baseline.ipaTag}`));
+      return console.log(`Applied ${revision} to ${source}`);
+    }
+    case "check": {
+      const path = join(root, patchPath);
+      const directory = evidenceDirectory(`check-${baseline.ipaTag}`);
+      checkSourcePatch({ baseline, source: values.source, patch: existsSync(path) ? readFileSync(path, "utf8") : "", directory });
+      return console.log(`Fingerprint evidence: ${directory}`);
+    }
+    case "promote":
+      return promote(snapshot, baseline, required("from"));
   }
-  const channel = values.channel;
   if (!isChannel(channel)) throw new Error("--channel must be stable or beta");
   switch (action) {
     case "build":
