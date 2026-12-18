@@ -3,12 +3,10 @@
   "stablePatchTag": null,
   "active": {
     "ios/db4cdc0dd1bec305eb032fdf921fe98b8cf99298/b608b2c1-1dc8-45a0-9f24-e4c961ca93cf/beta": {
-      "kind": "update",
-      "id": "b63f1bf1-c5a5-4d23-8e43-fe342d767033",
-      "tag": "ota-beta-u4-v2.6.2-b63f1bf1c5a54d238e43fe342d767033",
-      "createdAt": "2026-12-18T15:41:25.925Z",
-      "ipaTag": "u4-v2.6.2",
-      "manifestSha256": "be53ae360d6b004dc9475574e8992d24199c222322bf5205c4fba86675d4590d"
+      "kind": "embedded",
+      "tag": "ota-beta-u4-v2.6.2-fe5bff6585d54a00a6eb0b714b068b93",
+      "createdAt": "2026-12-18T15:58:58.842Z",
+      "ipaTag": "u4-v2.6.2"
     }
   }
 }
