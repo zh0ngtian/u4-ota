@@ -1,0 +1,14 @@
+{
+  "name": "u4-ota",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "ota": "node scripts/ota.ts",
+    "test": "node --test tests/*.test.ts",
+    "deploy": "wrangler deploy --config worker/wrangler.jsonc"
+  },
+  "devDependencies": {
+    "wrangler": "4.149.0"
+  }
+}
