@@ -83,8 +83,12 @@ npm run ota -- verify-live --ipa-tag "$IPA_TAG" --channel stable
 ```sh
 npm test
 npm run deploy -- --dry-run
-# 仅在 Worker 代码有变更时向已确认的 Cloudflare 账户部署
-npm run deploy
+# 首次授权或授权过期时在本机运行
+CLOUDFLARE_AUTH_USE_KEYRING=true npx wrangler auth create u4-ota \
+  --scopes account:read user:read workers_scripts:write
+# U4_CLOUDFLARE_ACCOUNT_ID 为既有 SignOs 所在账户的 ID
+CLOUDFLARE_AUTH_USE_KEYRING=true CLOUDFLARE_ACCOUNT_ID="$U4_CLOUDFLARE_ACCOUNT_ID" \
+  npm run deploy -- --profile u4-ota
 ```
 
-首次部署需要该账户的 Workers 创建权限。之后使用限制到该 Worker 的部署权限。Wrangler OAuth 保存在本机钥匙串，日常 beta、stable 和回滚只写 GitHub。Worker 只从仓库读取短缓存索引和不可变 Manifest，客户端直接从 GitHub Releases 下载资源。
+首次部署需要同一账户的 Workers 产品级 Admin 权限。后续可以使用限定到 `u4-ota` 的 Editor 权限。仅 Worker 代码有变动时部署，日常 beta、stable 和回滚都通过 GitHub。Wrangler OAuth 保存在本机钥匙串。Worker 从 GitHub 读取缓存的索引和不可变 Manifest，客户端直接从 GitHub Releases 下载资源。
